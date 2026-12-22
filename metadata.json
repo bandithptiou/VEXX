@@ -1,0 +1,8 @@
+{
+  "name": "Remix BANKX DIGITAL",
+  "description": "Smart Digital Banking \u0026 Financial Asset Management Platform — EFMI Course Demonstration",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

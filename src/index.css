@@ -1,0 +1,191 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    --font-body: 'DM Sans', system-ui, -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+    /* Official VEXX OKX Matte Black Palette */
+    --vexx-bg: #000000;
+    --vexx-surface: #141414;
+    --vexx-surface-elevated: #1c1c1e;
+    --vexx-surface-hover: #242424;
+    --vexx-accent: #dfff35;
+    --vexx-accent-secondary: #c5e32b;
+    --vexx-text: #ffffff;
+    --vexx-text-secondary: #8e9299;
+    --vexx-text-muted: #636366;
+    --vexx-border: #262626;
+    --vexx-positive: #dfff35;
+    --vexx-negative: #f6465d;
+    --vexx-warning: #e9b949;
+    --vexx-neutral: #8e9299;
+  }
+
+  html {
+    background-color: var(--vexx-bg);
+    color: var(--vexx-text);
+    color-scheme: dark;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    font-family: var(--font-body);
+    background-color: var(--vexx-bg);
+    color: var(--vexx-text);
+    overflow-x: hidden;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+  }
+
+  .font-mono, .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .font-mono {
+    font-family: var(--font-mono);
+  }
+
+  /* Matte charcoal inputs, selects & textareas */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  select,
+  textarea {
+    background-color: var(--vexx-surface-elevated);
+    color: var(--vexx-text);
+    border-color: var(--vexx-border);
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--vexx-text-muted);
+  }
+
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):focus,
+  select:focus,
+  textarea:focus {
+    outline: none;
+    border-color: #3a3a3c;
+  }
+
+  /* Subtle dark scrollbars */
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-track {
+    background: #000000;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #242424;
+    border-radius: 9999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #3a3a3c;
+  }
+}
+
+@layer components {
+  .vexx-hero-surface {
+    background-color: #000000;
+    border: 1px solid #1f1f1f;
+  }
+
+  .vexx-lime-surface {
+    background-color: #dfff35;
+    color: #000000;
+    border: 1px solid #c5e32b;
+  }
+
+  .vexx-card {
+    background-color: #141414;
+    border: 1px solid #242424;
+    border-radius: 1.25rem;
+  }
+
+  .vexx-charcoal-card {
+    background-color: #1c1c1e;
+    border: 1px solid #2a2a2c;
+    border-radius: 1.25rem;
+  }
+
+  /* Signature OKX dotted matrix behind hero sparkline */
+  .vexx-dot-grid {
+    background-image: radial-gradient(rgba(223, 255, 53, 0.22) 1px, transparent 1px);
+    background-size: 6px 6px;
+  }
+
+  .vexx-dot-grid-neg {
+    background-image: radial-gradient(rgba(246, 70, 93, 0.26) 1px, transparent 1px);
+    background-size: 6px 6px;
+  }
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+@keyframes slideUpSheet {
+  from {
+    transform: translateY(100%);
+    opacity: 0.7;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+@keyframes fadeInModal {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-sheet-up {
+  animation: slideUpSheet 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-modal-in {
+  animation: fadeInModal 0.18s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media print {
+  aside,
+  header,
+  nav,
+  .no-print {
+    display: none !important;
+  }
+
+  body,
+  main {
+    background: #ffffff !important;
+    color: #000000 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    max-width: 100% !important;
+  }
+
+  .vexx-card,
+  .print-flat {
+    border: 1px solid #cbd5e1 !important;
+    box-shadow: none !important;
+    break-inside: avoid;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
