@@ -16,6 +16,35 @@ import {
   findSectionForNav,
   getAllowedTabsForSection,
 } from './config/navigation';
+import {
+  ExchangeAssetCode,
+  ExchangeQuoteResult,
+  ExchangeRateSnapshot,
+  ExchangeState,
+  ExchangeTransaction,
+} from './types/exchange';
+import {
+  calculateExchangeQuote,
+  createInitialExchangeState,
+  createSimulatedRateSnapshot,
+  executeSimulatedExchange,
+  formatAssetAmount,
+  getCrossRate,
+  loadExchangeState,
+  roundForAsset,
+  saveExchangeState,
+} from './services/exchangeService';
+import { SpotWalletState } from './types/spotWallet';
+import {
+  createInitialSpotWalletState,
+  executeSpotConvertAtomic,
+  executeSpotDeposit,
+  executeSpotInternalTransfer,
+  executeSpotWithdraw,
+  extractAvailableWalletMap,
+  loadSpotWalletState,
+  saveSpotWalletState,
+} from './services/spotWalletService';
 import { bankingRepository } from './services/storageAdapter';
 import {
   calculateFinancialKPIs,
@@ -27,6 +56,7 @@ import { ExecutiveDashboard } from './components/ExecutiveDashboard';
 import { CustomerManagement } from './components/CustomerManagement';
 import { TransactionsModule } from './components/TransactionsModule';
 import { VexxExchange } from './components/VexxExchange';
+import { VexxSpotWallet } from './components/VexxSpotWallet';
 import { LoanManagement } from './components/LoanManagement';
 import { SavingsManagement } from './components/SavingsManagement';
 import { DigitalAssetManagement } from './components/DigitalAssetManagement';
@@ -41,6 +71,12 @@ import { ToastContainer, ToastMessage } from './components/ui/Toast';
 
 export default function App() {
   const [state, setState] = useState<BankState>(() => bankingRepository.loadState());
+  const [exchangeState, setExchangeState] = useState<ExchangeState>(() =>
+    loadExchangeState()
+  );
+  const [spotState, setSpotState] = useState<SpotWalletState>(() =>
+    loadSpotWalletState()
+  );
   const [activeModule, setActiveModule] = useState<ModuleId>('dashboard');
   const [activeNavId, setActiveNavId] = useState<string>('dashboard');
   const [subView, setSubView] = useState<string | undefined>(undefined);
@@ -73,6 +109,19 @@ export default function App() {
   useEffect(() => {
     bankingRepository.saveState(state);
   }, [state]);
+
+  useEffect(() => {
+    saveExchangeState(exchangeState);
+  }, [exchangeState]);
+
+  useEffect(() => {
+    saveSpotWalletState(spotState);
+  }, [spotState]);
+
+  const availableWallet = useMemo(
+    () => extractAvailableWalletMap(spotState.holdings),
+    [spotState.holdings]
+  );
 
   // If user switches to a role that cannot access the current module, fall back to dashboard
   useEffect(() => {
@@ -187,12 +236,14 @@ export default function App() {
     pushToast(`Removed customer ${target?.fullName ?? 'account'} from registry.`, 'info');
   };
 
-  // Simulated Transaction Engine
+  // Simulated Transaction Engine (Multi-currency synced with bank wallet holdings)
   const handleExecuteTransaction = (payload: {
     type: TransactionType;
     customerId: string;
     recipientCustomerId?: string;
     amountUsd: number;
+    currencyCode?: ExchangeAssetCode;
+    originalAmount?: number;
     channel: Transaction['channel'];
     description: string;
   }): { ok: boolean; error?: string } => {
@@ -200,6 +251,20 @@ export default function App() {
     if (!source) return { ok: false, error: 'Source account not found.' };
     if (source.status !== 'Active') {
       return { ok: false, error: `Account ${source.accountNumber} is ${source.status}.` };
+    }
+
+    const txCurrency: ExchangeAssetCode = payload.currencyCode ?? 'USD';
+    const origAmount = payload.originalAmount ?? payload.amountUsd;
+    const availableInSpot = spotState.holdings[txCurrency]?.available ?? 0;
+
+    if (
+      payload.type === 'Withdrawal' &&
+      origAmount > availableInSpot + 1e-10
+    ) {
+      return {
+        ok: false,
+        error: `Insufficient ${txCurrency} holding in Spot Wallet (${formatAssetAmount(availableInSpot, txCurrency, { includeCode: true })} available).`,
+      };
     }
 
     if (
@@ -224,6 +289,43 @@ export default function App() {
       }
     }
 
+    const snapshot = createSimulatedRateSnapshot();
+    const idempotencyKey = `bank-tx-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    let spotRes;
+    if (payload.type === 'Deposit') {
+      spotRes = executeSpotDeposit(spotState, {
+        asset: txCurrency,
+        amount: origAmount,
+        snapshot,
+        customerName: source.fullName,
+        note: payload.description,
+        idempotencyKey,
+      });
+    } else if (payload.type === 'Withdrawal') {
+      spotRes = executeSpotWithdraw(spotState, {
+        asset: txCurrency,
+        amount: origAmount,
+        snapshot,
+        customerName: source.fullName,
+        note: payload.description,
+        idempotencyKey,
+      });
+    } else {
+      spotRes = executeSpotInternalTransfer(spotState, {
+        asset: txCurrency,
+        amount: origAmount,
+        snapshot,
+        customerName: source.fullName,
+        recipientName: recipient?.fullName ?? 'Internal Account',
+        note: payload.description,
+        idempotencyKey,
+      });
+    }
+
+    if (!spotRes.ok || !spotRes.state) {
+      return { ok: false, error: spotRes.error ?? 'Spot Wallet validation failed.' };
+    }
+
     const newTx: Transaction = {
       id: `tx-${Date.now()}`,
       reference: `TXN-${new Date().toISOString().slice(2, 10).replace(/-/g, '')}-${String(state.transactions.length + 1).padStart(2, '0')}`,
@@ -235,11 +337,17 @@ export default function App() {
       recipientAccountNumber: recipient?.accountNumber,
       type: payload.type,
       amountUsd: payload.amountUsd,
+      currencyCode: txCurrency,
+      originalAmount: roundForAsset(origAmount, txCurrency),
       channel: payload.channel,
       status: 'Completed',
       date: new Date().toISOString().slice(0, 10),
       description: payload.description,
     };
+
+    const nextWalletMap = extractAvailableWalletMap(spotRes.state.holdings);
+    setSpotState(spotRes.state);
+    setExchangeState((prev) => ({ ...prev, wallet: nextWalletMap }));
 
     setState((prev) => ({
       ...prev,
@@ -259,8 +367,298 @@ export default function App() {
       transactions: [newTx, ...prev.transactions],
     }));
 
-    pushToast(`Posted ${payload.type} ${newTx.reference} to ledger.`);
+    pushToast(
+      `Posted ${payload.type} ${newTx.reference} (${formatAssetAmount(origAmount, txCurrency, { includeCode: true })}).`
+    );
     return { ok: true };
+  };
+
+  // Atomic VEXX Exchange <-> Spot Wallet conversion
+  const handleAtomicExchangeSwap = (
+    quote: ExchangeQuoteResult,
+    note: string,
+    snapshot: ExchangeRateSnapshot,
+    idempotencyKey?: string
+  ): { ok: boolean; error?: string; transaction?: ExchangeTransaction } => {
+    const key =
+      idempotencyKey ?? `ex-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const spotRes = executeSpotConvertAtomic(spotState, quote, snapshot, note, key);
+    if (!spotRes.ok || !spotRes.state) {
+      return { ok: false, error: spotRes.error ?? 'Atomic swap failed.' };
+    }
+
+    const syncedExchangeInput: ExchangeState = {
+      ...exchangeState,
+      wallet: extractAvailableWalletMap(spotState.holdings),
+    };
+    const exRes = executeSimulatedExchange(syncedExchangeInput, quote, note);
+    if (!exRes.ok || !exRes.state || !exRes.transaction) {
+      return { ok: false, error: exRes.error ?? 'Exchange history logging failed.' };
+    }
+
+    const nextWalletMap = extractAvailableWalletMap(spotRes.state.holdings);
+    setSpotState(spotRes.state);
+    setExchangeState({
+      ...exRes.state,
+      wallet: nextWalletMap,
+    });
+    return { ok: true, transaction: exRes.transaction };
+  };
+
+  // Spot Wallet Operations (synchronized with Banking Accounts, Transactions & Exchange)
+  const handleSpotDeposit = (params: {
+    asset: ExchangeAssetCode;
+    amount: number;
+    customerId: string;
+    note: string;
+    snapshot: ExchangeRateSnapshot;
+    idempotencyKey: string;
+  }): { ok: boolean; error?: string } => {
+    const customer = state.customers.find((c) => c.id === params.customerId);
+    const spotRes = executeSpotDeposit(spotState, {
+      asset: params.asset,
+      amount: params.amount,
+      snapshot: params.snapshot,
+      customerName: customer?.fullName,
+      note: params.note,
+      idempotencyKey: params.idempotencyKey,
+    });
+    if (!spotRes.ok || !spotRes.state) {
+      return { ok: false, error: spotRes.error };
+    }
+
+    const toUsd = getCrossRate(params.asset, 'USD', params.snapshot) ?? 1;
+    const usdEq = Number((roundForAsset(params.amount, params.asset) * toUsd).toFixed(2));
+    const nextWalletMap = extractAvailableWalletMap(spotRes.state.holdings);
+
+    setSpotState(spotRes.state);
+    setExchangeState((prev) => ({ ...prev, wallet: nextWalletMap }));
+
+    if (customer) {
+      const newTx: Transaction = {
+        id: `tx-${Date.now()}`,
+        reference: `TXN-${new Date().toISOString().slice(2, 10).replace(/-/g, '')}-${String(state.transactions.length + 1).padStart(2, '0')}`,
+        customerId: customer.id,
+        customerName: customer.fullName,
+        accountNumber: customer.accountNumber,
+        type: 'Deposit',
+        amountUsd: usdEq,
+        currencyCode: params.asset,
+        originalAmount: roundForAsset(params.amount, params.asset),
+        channel: 'Web Portal',
+        status: 'Completed',
+        date: new Date().toISOString().slice(0, 10),
+        description: params.note.trim() || `Spot Wallet deposit (${params.asset})`,
+      };
+      setState((prev) => ({
+        ...prev,
+        customers: prev.customers.map((c) =>
+          c.id === customer.id
+            ? { ...c, balanceUsd: Number((c.balanceUsd + usdEq).toFixed(2)) }
+            : c
+        ),
+        transactions: [newTx, ...prev.transactions],
+      }));
+    }
+
+    pushToast(
+      `Deposited ${formatAssetAmount(params.amount, params.asset, { includeCode: true })} to Spot Wallet.`
+    );
+    return { ok: true };
+  };
+
+  const handleSpotWithdraw = (params: {
+    asset: ExchangeAssetCode;
+    amount: number;
+    customerId: string;
+    note: string;
+    snapshot: ExchangeRateSnapshot;
+    idempotencyKey: string;
+  }): { ok: boolean; error?: string } => {
+    const customer = state.customers.find((c) => c.id === params.customerId);
+    const toUsd = getCrossRate(params.asset, 'USD', params.snapshot) ?? 1;
+    const usdEq = Number((roundForAsset(params.amount, params.asset) * toUsd).toFixed(2));
+
+    if (customer && customer.balanceUsd + 0.01 < usdEq) {
+      return {
+        ok: false,
+        error: `Insufficient funds in ${customer.fullName}'s account (${customer.accountNumber}).`,
+      };
+    }
+
+    const spotRes = executeSpotWithdraw(spotState, {
+      asset: params.asset,
+      amount: params.amount,
+      snapshot: params.snapshot,
+      customerName: customer?.fullName,
+      note: params.note,
+      idempotencyKey: params.idempotencyKey,
+    });
+    if (!spotRes.ok || !spotRes.state) {
+      return { ok: false, error: spotRes.error };
+    }
+
+    const nextWalletMap = extractAvailableWalletMap(spotRes.state.holdings);
+    setSpotState(spotRes.state);
+    setExchangeState((prev) => ({ ...prev, wallet: nextWalletMap }));
+
+    if (customer) {
+      const newTx: Transaction = {
+        id: `tx-${Date.now()}`,
+        reference: `TXN-${new Date().toISOString().slice(2, 10).replace(/-/g, '')}-${String(state.transactions.length + 1).padStart(2, '0')}`,
+        customerId: customer.id,
+        customerName: customer.fullName,
+        accountNumber: customer.accountNumber,
+        type: 'Withdrawal',
+        amountUsd: usdEq,
+        currencyCode: params.asset,
+        originalAmount: roundForAsset(params.amount, params.asset),
+        channel: 'Web Portal',
+        status: 'Completed',
+        date: new Date().toISOString().slice(0, 10),
+        description: params.note.trim() || `Spot Wallet withdrawal (${params.asset})`,
+      };
+      setState((prev) => ({
+        ...prev,
+        customers: prev.customers.map((c) =>
+          c.id === customer.id
+            ? { ...c, balanceUsd: Math.max(0, Number((c.balanceUsd - usdEq).toFixed(2))) }
+            : c
+        ),
+        transactions: [newTx, ...prev.transactions],
+      }));
+    }
+
+    pushToast(
+      `Withdrew ${formatAssetAmount(params.amount, params.asset, { includeCode: true })} from Spot Wallet.`
+    );
+    return { ok: true };
+  };
+
+  const handleSpotConvert = (params: {
+    from: ExchangeAssetCode;
+    to: ExchangeAssetCode;
+    amount: number;
+    note: string;
+    snapshot: ExchangeRateSnapshot;
+    idempotencyKey: string;
+  }): { ok: boolean; error?: string } => {
+    const quote = calculateExchangeQuote({
+      from: params.from,
+      to: params.to,
+      inputAmount: params.amount,
+      feePercent: exchangeState.feePercent,
+      snapshot: params.snapshot,
+      availableBalance: spotState.holdings[params.from]?.available ?? 0,
+    });
+    const res = handleAtomicExchangeSwap(
+      quote,
+      params.note,
+      params.snapshot,
+      params.idempotencyKey
+    );
+    if (!res.ok || !res.transaction) {
+      return { ok: false, error: res.error };
+    }
+    pushToast(
+      `Converted ${formatAssetAmount(res.transaction.inputAmount, res.transaction.fromAsset, { includeCode: true })} → ${formatAssetAmount(res.transaction.finalAmountReceived, res.transaction.toAsset, { includeCode: true })}.`
+    );
+    return { ok: true };
+  };
+
+  const handleSpotTransfer = (params: {
+    asset: ExchangeAssetCode;
+    amount: number;
+    customerId: string;
+    recipientCustomerId: string;
+    note: string;
+    snapshot: ExchangeRateSnapshot;
+    idempotencyKey: string;
+  }): { ok: boolean; error?: string } => {
+    const source = state.customers.find((c) => c.id === params.customerId);
+    const recipient = state.customers.find((c) => c.id === params.recipientCustomerId);
+    if (!source || !recipient) {
+      return { ok: false, error: 'Source or recipient customer account not found.' };
+    }
+    if (source.id === recipient.id) {
+      return { ok: false, error: 'Select two different internal customer accounts.' };
+    }
+    if (source.status !== 'Active' || recipient.status !== 'Active') {
+      return { ok: false, error: 'Both customer accounts must be Active.' };
+    }
+
+    const toUsd = getCrossRate(params.asset, 'USD', params.snapshot) ?? 1;
+    const usdEq = Number((roundForAsset(params.amount, params.asset) * toUsd).toFixed(2));
+    if (source.balanceUsd + 0.01 < usdEq) {
+      return {
+        ok: false,
+        error: `Insufficient funds in ${source.fullName}'s account (${source.accountNumber}).`,
+      };
+    }
+
+    const spotRes = executeSpotInternalTransfer(spotState, {
+      asset: params.asset,
+      amount: params.amount,
+      snapshot: params.snapshot,
+      customerName: source.fullName,
+      recipientName: recipient.fullName,
+      note: params.note,
+      idempotencyKey: params.idempotencyKey,
+    });
+    if (!spotRes.ok || !spotRes.state) {
+      return { ok: false, error: spotRes.error };
+    }
+
+    const newTx: Transaction = {
+      id: `tx-${Date.now()}`,
+      reference: `TXN-${new Date().toISOString().slice(2, 10).replace(/-/g, '')}-${String(state.transactions.length + 1).padStart(2, '0')}`,
+      customerId: source.id,
+      customerName: source.fullName,
+      accountNumber: source.accountNumber,
+      recipientCustomerId: recipient.id,
+      recipientName: recipient.fullName,
+      recipientAccountNumber: recipient.accountNumber,
+      type: 'Transfer',
+      amountUsd: usdEq,
+      currencyCode: params.asset,
+      originalAmount: roundForAsset(params.amount, params.asset),
+      channel: 'Web Portal',
+      status: 'Completed',
+      date: new Date().toISOString().slice(0, 10),
+      description:
+        params.note.trim() ||
+        `Internal ${params.asset} transfer: ${source.fullName} → ${recipient.fullName}`,
+    };
+
+    setSpotState(spotRes.state);
+    setState((prev) => ({
+      ...prev,
+      customers: prev.customers.map((c) => {
+        if (c.id === source.id) {
+          return { ...c, balanceUsd: Math.max(0, Number((c.balanceUsd - usdEq).toFixed(2))) };
+        }
+        if (c.id === recipient.id) {
+          return { ...c, balanceUsd: Number((c.balanceUsd + usdEq).toFixed(2)) };
+        }
+        return c;
+      }),
+      transactions: [newTx, ...prev.transactions],
+    }));
+
+    pushToast(
+      `Transferred ${formatAssetAmount(params.amount, params.asset, { includeCode: true })} from ${source.fullName} to ${recipient.fullName}.`
+    );
+    return { ok: true };
+  };
+
+  const handleResetSpotWallet = () => {
+    const freshSpot = createInitialSpotWalletState();
+    setSpotState(freshSpot);
+    setExchangeState((prev) => ({
+      ...prev,
+      wallet: extractAvailableWalletMap(freshSpot.holdings),
+    }));
+    pushToast('Restored VEXX Spot Wallet demonstration balances & ledger.', 'info');
   };
 
   // Loans
@@ -483,6 +881,7 @@ export default function App() {
             state={state}
             kpis={kpis}
             currency={currency}
+            walletBalances={availableWallet}
             onNavigate={handleSelectNav}
             onQuickAction={handleQuickAction}
           />
@@ -503,20 +902,55 @@ export default function App() {
             onQuickTransaction={handleQuickTransactionForCustomer}
           />
         )}
+        {activeModule === 'spot-wallet' && (
+          <VexxSpotWallet
+            spotState={spotState}
+            customers={state.customers}
+            feePercent={exchangeState.feePercent}
+            permissions={permissions}
+            onDeposit={handleSpotDeposit}
+            onWithdraw={handleSpotWithdraw}
+            onConvert={handleSpotConvert}
+            onTransfer={handleSpotTransfer}
+            onResetWallet={handleResetSpotWallet}
+            onOpenExchange={() => handleSelectNav('exchange', undefined, 'exchange')}
+          />
+        )}
         {activeModule === 'transactions' && (
           <TransactionsModule
             customers={state.customers}
             transactions={state.transactions}
+            walletBalances={availableWallet}
             currency={currency}
             permissions={permissions}
             initialType={txPreset.type}
             initialCustomerId={txPreset.customerId}
             presetKey={txPreset.key}
+            onOpenExchange={() => handleSelectNav('exchange', undefined, 'exchange')}
             onExecuteTransaction={handleExecuteTransaction}
           />
         )}
         {activeModule === 'exchange' && (
-          <VexxExchange permissions={permissions} onNotify={pushToast} />
+          <VexxExchange
+            permissions={permissions}
+            exchangeState={exchangeState}
+            walletBalancesOverride={availableWallet}
+            onAtomicExchange={(quote, note, snapshot) =>
+              handleAtomicExchangeSwap(quote, note, snapshot)
+            }
+            onChangeExchangeState={setExchangeState}
+            onResetExchangeState={() => {
+              const freshEx = createInitialExchangeState();
+              const freshSpot = createInitialSpotWalletState();
+              setSpotState(freshSpot);
+              setExchangeState({
+                ...freshEx,
+                wallet: extractAvailableWalletMap(freshSpot.holdings),
+              });
+              pushToast('Restored VEXX Exchange & Spot Wallet demonstration balances.', 'info');
+            }}
+            onNotify={pushToast}
+          />
         )}
         {activeModule === 'loans' && (
           <LoanManagement

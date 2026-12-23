@@ -16,10 +16,12 @@ import {
 import {
   ExchangeAssetCode,
   ExchangeCategory,
+  ExchangeQuoteResult,
   ExchangeRateSnapshot,
   ExchangeState,
   ExchangeTransaction,
   ExchangeTransactionStatus,
+  ExchangeWalletBalances,
 } from '../types/exchange';
 import {
   CRYPTO_ASSETS,
@@ -27,14 +29,11 @@ import {
   FOREX_ASSETS,
   PRIMARY_WALLET_ASSETS,
   calculateExchangeQuote,
-  createInitialExchangeState,
   createSimulatedRateSnapshot,
   executeSimulatedExchange,
   fetchExchangeRateSnapshot,
   formatAssetAmount,
   formatExchangeRate,
-  loadExchangeState,
-  saveExchangeState,
 } from '../services/exchangeService';
 import { RolePermissions } from '../config/roles';
 import { ConfirmDialog } from './ui/ConfirmDialog';
@@ -46,6 +45,15 @@ import { ExchangeAnalytics } from './exchange/ExchangeAnalytics';
 
 interface VexxExchangeProps {
   permissions: RolePermissions;
+  exchangeState: ExchangeState;
+  walletBalancesOverride?: ExchangeWalletBalances;
+  onAtomicExchange?: (
+    quote: ExchangeQuoteResult,
+    note: string,
+    snapshot: ExchangeRateSnapshot
+  ) => { ok: boolean; error?: string; transaction?: ExchangeTransaction };
+  onChangeExchangeState: React.Dispatch<React.SetStateAction<ExchangeState>>;
+  onResetExchangeState: () => void;
   onNotify: (message: string, tone?: 'success' | 'info' | 'error') => void;
 }
 
@@ -87,10 +95,17 @@ function formatDateTime(iso: string): string {
   });
 }
 
-export function VexxExchange({ permissions, onNotify }: VexxExchangeProps) {
-  const [exchangeState, setExchangeState] = useState<ExchangeState>(() =>
-    loadExchangeState()
-  );
+export function VexxExchange({
+  permissions,
+  exchangeState,
+  walletBalancesOverride,
+  onAtomicExchange,
+  onChangeExchangeState,
+  onResetExchangeState,
+  onNotify,
+}: VexxExchangeProps) {
+  const setExchangeState = onChangeExchangeState;
+  const walletBalances = walletBalancesOverride ?? exchangeState.wallet;
   const [rateSnapshot, setRateSnapshot] = useState<ExchangeRateSnapshot>(() =>
     createSimulatedRateSnapshot()
   );
@@ -115,10 +130,6 @@ export function VexxExchange({ permissions, onNotify }: VexxExchangeProps) {
   const [historySearch, setHistorySearch] = useState('');
   const [historyCategory, setHistoryCategory] = useState<'All' | ExchangeCategory>('All');
   const [historyStatus, setHistoryStatus] = useState<'All' | ExchangeTransactionStatus>('All');
-
-  useEffect(() => {
-    saveExchangeState(exchangeState);
-  }, [exchangeState]);
 
   const handleRefreshRates = async () => {
     setRefreshingRates(true);
@@ -190,7 +201,7 @@ export function VexxExchange({ permissions, onNotify }: VexxExchangeProps) {
     }
   };
 
-  const availableFromBalance = exchangeState.wallet[fromAsset] ?? 0;
+  const availableFromBalance = walletBalances[fromAsset] ?? 0;
   const parsedAmount = Number(amountInput);
 
   const quote = useMemo(
@@ -211,6 +222,19 @@ export function VexxExchange({ permissions, onNotify }: VexxExchangeProps) {
       onNotify(`Role "${permissions.role}" has read-only access to VEXX Exchange.`, 'error');
       return;
     }
+    if (onAtomicExchange) {
+      const atomicRes = onAtomicExchange(quote, noteInput, rateSnapshot);
+      if (!atomicRes.ok || !atomicRes.transaction) {
+        onNotify(atomicRes.error ?? 'Exchange validation failed.', 'error');
+        return;
+      }
+      setPreviewOpen(false);
+      setNoteInput('');
+      onNotify(
+        `Simulated swap ${atomicRes.transaction.id}: ${formatAssetAmount(atomicRes.transaction.inputAmount, atomicRes.transaction.fromAsset, { includeCode: true })} → ${formatAssetAmount(atomicRes.transaction.finalAmountReceived, atomicRes.transaction.toAsset, { includeCode: true })}.`
+      );
+      return;
+    }
     const result = executeSimulatedExchange(exchangeState, quote, noteInput);
     if (!result.ok || !result.state || !result.transaction) {
       onNotify(result.error ?? 'Exchange validation failed.', 'error');
@@ -225,10 +249,8 @@ export function VexxExchange({ permissions, onNotify }: VexxExchangeProps) {
   };
 
   const handleResetWallet = () => {
-    const fresh = createInitialExchangeState();
-    setExchangeState(fresh);
+    onResetExchangeState();
     setResetOpen(false);
-    onNotify('Restored VEXX Exchange demonstration wallet & history.', 'info');
   };
 
   const filteredHistory = useMemo(() => {
@@ -437,7 +459,7 @@ export function VexxExchange({ permissions, onNotify }: VexxExchangeProps) {
             <div className="flex items-center justify-between text-xs text-[#A7B0A8]">
               <span>To (Estimated Received)</span>
               <span className="tabular-nums">
-                Balance: {formatAssetAmount(exchangeState.wallet[toAsset] ?? 0, toAsset, { includeCode: true })}
+                Balance: {formatAssetAmount(walletBalances[toAsset] ?? 0, toAsset, { includeCode: true })}
               </span>
             </div>
             <div className="flex items-center gap-3">
@@ -604,7 +626,7 @@ export function VexxExchange({ permissions, onNotify }: VexxExchangeProps) {
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-7 gap-3">
           {displayedWalletAssets.map((code) => {
             const meta = EXCHANGE_ASSET_META[code];
-            const bal = exchangeState.wallet[code] ?? 0;
+            const bal = walletBalances[code] ?? 0;
             const isSelected = code === fromAsset || code === toAsset;
             return (
               <button

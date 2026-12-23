@@ -14,6 +14,7 @@ import {
   FileSpreadsheet,
   GraduationCap,
   Repeat,
+  Briefcase,
 } from 'lucide-react';
 import { ModuleId } from '../types/banking';
 import { RolePermissions } from './roles';
@@ -65,7 +66,7 @@ export const PRIMARY_SECTIONS: PrimarySection[] = [
     id: 'banking',
     label: 'Banking',
     mobileLabel: 'Banking',
-    description: 'Customers, accounts, transactions, and currency exchange',
+    description: 'Customers, accounts, Spot Wallet, transactions, and exchange',
     icon: Wallet,
     tabs: [
       {
@@ -83,6 +84,14 @@ export const PRIMARY_SECTIONS: PrimarySection[] = [
         subView: 'accounts',
         description: 'Customer account cards with instant action shortcuts',
         icon: CreditCard,
+      },
+      {
+        id: 'spot-wallet',
+        label: 'Spot Wallet',
+        shortLabel: 'Wallet',
+        module: 'spot-wallet',
+        description: 'Multi-currency & crypto portfolio with atomic ledger',
+        icon: Briefcase,
       },
       {
         id: 'transactions',

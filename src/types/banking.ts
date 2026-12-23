@@ -1,9 +1,12 @@
+import type { ExchangeAssetCode } from './exchange';
+
 export type CurrencyCode = 'USD' | 'KHR';
 
 export type ModuleId =
   | 'dashboard'
   | 'customers'
   | 'transactions'
+  | 'spot-wallet'
   | 'exchange'
   | 'loans'
   | 'savings'
@@ -51,6 +54,8 @@ export interface Transaction {
   recipientAccountNumber?: string;
   type: TransactionType;
   amountUsd: number;
+  currencyCode?: ExchangeAssetCode;
+  originalAmount?: number;
   channel: 'Mobile App' | 'KHQR' | 'Digital Branch' | 'Web Portal';
   status: TransactionStatus;
   date: string;

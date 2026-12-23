@@ -56,11 +56,15 @@ import {
   sliceByDateRange,
 } from './charts/chartTheme';
 import { DateRangeFilter } from './charts/ChartPrimitives';
+import { CurrencyHoldingsPanel } from './CurrencyHoldingsPanel';
+import { formatAssetAmount } from '../services/exchangeService';
+import { ExchangeWalletBalances } from '../types/exchange';
 
 interface ExecutiveDashboardProps {
   state: BankState;
   kpis: FinancialKPIs;
   currency: CurrencyCode;
+  walletBalances?: ExchangeWalletBalances;
   onNavigate: (module: ModuleId, subView?: string, navId?: string) => void;
   onQuickAction: (
     action: 'add-customer' | 'deposit' | 'withdraw' | 'transfer' | 'create-loan' | 'add-asset'
@@ -71,6 +75,7 @@ export function ExecutiveDashboard({
   state,
   kpis,
   currency,
+  walletBalances,
   onNavigate,
   onQuickAction,
 }: ExecutiveDashboardProps) {
@@ -457,6 +462,17 @@ export function ExecutiveDashboard({
         </div>
       </section>
 
+      {/* Currencies Held in App Bank Account */}
+      {walletBalances && (
+        <CurrencyHoldingsPanel
+          wallet={walletBalances}
+          compact
+          title="My Currency Holdings"
+          onSelectCurrency={() => onNavigate('spot-wallet', undefined, 'spot-wallet')}
+          onOpenExchange={() => onNavigate('exchange', undefined, 'exchange')}
+        />
+      )}
+
       {/* Financial Performance Chart + Minimal Recent Activity (Only 3 rows) */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
         <section className="xl:col-span-7 rounded-3xl bg-[#141414] border border-[#242424] p-5 sm:p-6">
@@ -604,10 +620,15 @@ export function ExecutiveDashboard({
                       >
                         {hideBalance
                           ? '••••'
-                          : `${isDeposit ? '+' : isWithdrawal ? '−' : ''}${formatCurrency(
-                              tx.amountUsd,
-                              currency
-                            )}`}
+                          : `${isDeposit ? '+' : isWithdrawal ? '−' : ''}${
+                              tx.currencyCode &&
+                              tx.originalAmount !== undefined &&
+                              tx.currencyCode !== 'USD'
+                                ? formatAssetAmount(tx.originalAmount, tx.currencyCode, {
+                                    includeCode: true,
+                                  })
+                                : formatCurrency(tx.amountUsd, currency)
+                            }`}
                       </div>
                       <div className="text-[11px] text-[#636366] mt-0.5">
                         {tx.status}

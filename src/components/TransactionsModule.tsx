@@ -13,24 +13,37 @@ import {
   TransactionStatus,
   TransactionType,
 } from '../types/banking';
+import { ExchangeAssetCode, ExchangeWalletBalances } from '../types/exchange';
+import {
+  ALL_EXCHANGE_ASSETS,
+  EXCHANGE_ASSET_META,
+  createSimulatedRateSnapshot,
+  formatAssetAmount,
+  getCrossRate,
+} from '../services/exchangeService';
 import { formatCurrency } from '../utils/financialCalculations';
 import { RolePermissions } from '../config/roles';
+import { CurrencyHoldingsPanel } from './CurrencyHoldingsPanel';
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import { EmptyState } from './ui/EmptyState';
 
 interface TransactionsModuleProps {
   customers: Customer[];
   transactions: Transaction[];
+  walletBalances: ExchangeWalletBalances;
   currency: CurrencyCode;
   permissions: RolePermissions;
   initialType?: TransactionType;
   initialCustomerId?: string;
   presetKey?: number;
+  onOpenExchange?: () => void;
   onExecuteTransaction: (payload: {
     type: TransactionType;
     customerId: string;
     recipientCustomerId?: string;
     amountUsd: number;
+    currencyCode: ExchangeAssetCode;
+    originalAmount: number;
     channel: Transaction['channel'];
     description: string;
   }) => { ok: boolean; error?: string };
@@ -39,11 +52,13 @@ interface TransactionsModuleProps {
 export function TransactionsModule({
   customers,
   transactions,
+  walletBalances,
   currency,
   permissions,
   initialType = 'Deposit',
   initialCustomerId,
   presetKey,
+  onOpenExchange,
   onExecuteTransaction,
 }: TransactionsModuleProps) {
   const activeCustomers = useMemo(
@@ -52,18 +67,28 @@ export function TransactionsModule({
   );
 
   const [txType, setTxType] = useState<TransactionType>(initialType);
+  const [txCurrency, setTxCurrency] = useState<ExchangeAssetCode>('USD');
   const [customerId, setCustomerId] = useState(
     initialCustomerId ?? activeCustomers[0]?.id ?? customers[0]?.id ?? ''
   );
   const [recipientId, setRecipientId] = useState(
     activeCustomers[1]?.id ?? customers[1]?.id ?? ''
   );
-  const [amountUsd, setAmountUsd] = useState('');
+  const [amountInput, setAmountInput] = useState('');
   const [channel, setChannel] = useState<Transaction['channel']>('Mobile App');
   const [description, setDescription] = useState('');
   const [formError, setFormError] = useState('');
   const [formSuccess, setFormSuccess] = useState('');
   const [pendingConfirm, setPendingConfirm] = useState(false);
+
+  const rateSnapshot = useMemo(() => createSimulatedRateSnapshot(), []);
+  const txToUsdRate = useMemo(
+    () => getCrossRate(txCurrency, 'USD', rateSnapshot) ?? 1,
+    [txCurrency, rateSnapshot]
+  );
+  const heldBalanceForSelected = walletBalances[txCurrency] ?? 0;
+  const numericOriginalAmount = Number(amountInput) || 0;
+  const computedAmountUsd = Number((numericOriginalAmount * txToUsdRate).toFixed(2));
 
   const [search, setSearch] = useState('');
   const [filterType, setFilterType] = useState<'All' | TransactionType>('All');
@@ -131,13 +156,19 @@ export function TransactionsModule({
     setFormError('');
     setFormSuccess('');
 
-    const numericAmount = Number(amountUsd);
+    const numericAmount = Number(amountInput);
     if (!customerId) {
       setFormError('Please select a customer account.');
       return;
     }
     if (Number.isNaN(numericAmount) || numericAmount <= 0) {
-      setFormError('Transaction amount must be greater than $0.00.');
+      setFormError(`Transaction amount must be greater than 0 ${txCurrency}.`);
+      return;
+    }
+    if (txType === 'Withdrawal' && numericAmount > heldBalanceForSelected + 1e-10) {
+      setFormError(
+        `Insufficient ${txCurrency} holding in bank wallet (${formatAssetAmount(heldBalanceForSelected, txCurrency, { includeCode: true })} available).`
+      );
       return;
     }
     if (txType === 'Transfer' && (!recipientId || recipientId === customerId)) {
@@ -153,12 +184,15 @@ export function TransactionsModule({
 
   const handleConfirmExecute = () => {
     setPendingConfirm(false);
-    const numericAmount = Number(amountUsd);
+    const numericAmount = Number(amountInput);
+    const usdEq = Number((numericAmount * txToUsdRate).toFixed(2));
     const res = onExecuteTransaction({
       type: txType,
       customerId,
       recipientCustomerId: txType === 'Transfer' ? recipientId : undefined,
-      amountUsd: Number(numericAmount.toFixed(2)),
+      amountUsd: usdEq,
+      currencyCode: txCurrency,
+      originalAmount: numericAmount,
       channel,
       description: description.trim(),
     });
@@ -168,15 +202,27 @@ export function TransactionsModule({
       return;
     }
 
-    setAmountUsd('');
+    setAmountInput('');
     setDescription('');
     setFormSuccess(
-      `Simulated ${txType.toLowerCase()} of ${formatCurrency(numericAmount, currency)} posted to ledger.`
+      `Posted ${txType.toLowerCase()} of ${formatAssetAmount(numericAmount, txCurrency, { includeCode: true })}${txCurrency !== 'USD' ? ` (≈ ${formatCurrency(usdEq, 'USD')})` : ''} to ledger.`
     );
   };
 
   return (
     <div className="space-y-6">
+      {/* Live Currency Holdings in App Bank Account */}
+      <CurrencyHoldingsPanel
+        wallet={walletBalances}
+        selectedCurrency={txCurrency}
+        onSelectCurrency={(code) => {
+          setTxCurrency(code);
+          setFormError('');
+        }}
+        onOpenExchange={onOpenExchange}
+        title="Currencies Held in Your Bank Account"
+      />
+
       {/* Volume Summary */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div className="vexx-card p-5 flex items-center justify-between gap-3">
@@ -222,10 +268,10 @@ export function TransactionsModule({
         <section className="xl:col-span-4 vexx-card p-5 h-fit">
           <div className="mb-4">
             <h2 className="text-base font-display font-semibold text-[#FFFFFF]">
-              Simulated Transaction Desk
+              Create Transaction
             </h2>
             <p className="text-xs text-[#8E9299] mt-0.5">
-              Demo ledger only — updates account balances live
+              Select currency holding — updates wallet &amp; ledger live
             </p>
           </div>
 
@@ -305,21 +351,58 @@ export function TransactionsModule({
                 </div>
               )}
 
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label htmlFor="tx-currency" className="text-xs font-medium text-[#FFFFFF]">
+                    Currency Holding
+                  </label>
+                  <span className="text-[11px] font-mono text-[#DFFF35] tabular-nums">
+                    Held: {formatAssetAmount(heldBalanceForSelected, txCurrency, { includeCode: true })}
+                  </span>
+                </div>
+                <select
+                  id="tx-currency"
+                  value={txCurrency}
+                  onChange={(e) => {
+                    setTxCurrency(e.target.value as ExchangeAssetCode);
+                    setFormError('');
+                  }}
+                  className="w-full px-3 py-2 text-sm border border-[#3A3A3C]/40 rounded-xl bg-[#1C1C1E] focus:outline-none focus:border-[#DFFF35]"
+                >
+                  {ALL_EXCHANGE_ASSETS.map((code) => (
+                    <option key={code} value={code}>
+                      {code} · {EXCHANGE_ASSET_META[code].name} (Bal: {formatAssetAmount(walletBalances[code] ?? 0, code)})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label htmlFor="tx-amount" className="block text-xs font-medium text-[#FFFFFF] mb-1">
-                    Amount (USD)
-                  </label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label htmlFor="tx-amount" className="text-xs font-medium text-[#FFFFFF]">
+                      Amount ({txCurrency})
+                    </label>
+                    {txType === 'Withdrawal' && (
+                      <button
+                        type="button"
+                        onClick={() => setAmountInput(String(heldBalanceForSelected))}
+                        className="text-[11px] font-semibold text-[#DFFF35] hover:opacity-80"
+                      >
+                        Max
+                      </button>
+                    )}
+                  </div>
                   <input
                     id="tx-amount"
                     type="number"
-                    min="1"
-                    step="0.01"
+                    min="0"
+                    step="any"
                     required
-                    value={amountUsd}
-                    onChange={(e) => setAmountUsd(e.target.value)}
-                    placeholder="2500"
-                    className="w-full px-3 py-2 text-sm font-mono border border-[#222224] rounded-xl focus:outline-none focus:ring-2 focus:border-[#3A3A3C] focus:ring-2 focus:ring-[#3A3A3C]/45"
+                    value={amountInput}
+                    onChange={(e) => setAmountInput(e.target.value)}
+                    placeholder={txCurrency === 'BTC' ? '0.05' : txCurrency === 'KHR' ? '500000' : '2500'}
+                    className="w-full px-3 py-2 text-sm font-mono border border-[#222224] rounded-xl focus:outline-none focus:border-[#DFFF35]"
                   />
                 </div>
                 <div>
@@ -330,7 +413,7 @@ export function TransactionsModule({
                     id="tx-channel"
                     value={channel}
                     onChange={(e) => setChannel(e.target.value as Transaction['channel'])}
-                    className="w-full px-3 py-2 text-sm border border-[#3A3A3C]/40 rounded-xl bg-[#1C1C1E] focus:outline-none focus:ring-2 focus:border-[#3A3A3C] focus:ring-2 focus:ring-[#3A3A3C]/45"
+                    className="w-full px-3 py-2 text-sm border border-[#3A3A3C]/40 rounded-xl bg-[#1C1C1E] focus:outline-none focus:border-[#DFFF35]"
                   >
                     <option value="Mobile App">Mobile App</option>
                     <option value="KHQR">KHQR</option>
@@ -339,6 +422,15 @@ export function TransactionsModule({
                   </select>
                 </div>
               </div>
+
+              {txCurrency !== 'USD' && numericOriginalAmount > 0 && (
+                <div className="px-3 py-2 rounded-xl bg-[#0D1610] border border-[#1E2F23] flex items-center justify-between text-[11px]">
+                  <span className="text-[#A7B0A8]">Estimated USD Equivalent</span>
+                  <span className="font-mono font-semibold text-[#DFFF35] tabular-nums">
+                    ≈ {formatCurrency(computedAmountUsd, 'USD')}
+                  </span>
+                </div>
+              )}
 
               <div>
                 <label htmlFor="tx-desc" className="block text-xs font-medium text-[#FFFFFF] mb-1">
@@ -535,8 +627,15 @@ export function TransactionsModule({
                             }`}
                           >
                             {isDeposit ? '+' : isWithdrawal ? '−' : ''}
-                            {formatCurrency(t.amountUsd, currency)}
+                            {t.currencyCode && t.originalAmount !== undefined && t.currencyCode !== 'USD'
+                              ? formatAssetAmount(t.originalAmount, t.currencyCode, { includeCode: true })
+                              : formatCurrency(t.amountUsd, currency)}
                           </div>
+                          {t.currencyCode && t.currencyCode !== 'USD' && (
+                            <div className="text-[10px] font-mono text-[#636366] tabular-nums">
+                              ≈ {formatCurrency(t.amountUsd, currency)}
+                            </div>
+                          )}
                           <div
                             className={`text-[11px] font-medium mt-0.5 ${
                               t.status === 'Completed'
@@ -599,8 +698,15 @@ export function TransactionsModule({
               </div>
               <div className="text-3xl font-display font-bold tabular-nums">
                 {selectedTx.type === 'Deposit' ? '+' : selectedTx.type === 'Withdrawal' ? '−' : ''}
-                {formatCurrency(selectedTx.amountUsd, currency)}
+                {selectedTx.currencyCode && selectedTx.originalAmount !== undefined && selectedTx.currencyCode !== 'USD'
+                  ? formatAssetAmount(selectedTx.originalAmount, selectedTx.currencyCode, { includeCode: true })
+                  : formatCurrency(selectedTx.amountUsd, currency)}
               </div>
+              {selectedTx.currencyCode && selectedTx.currencyCode !== 'USD' && (
+                <div className="text-xs font-mono text-[#A7B0A8]">
+                  ≈ {formatCurrency(selectedTx.amountUsd, 'USD')} USD equivalent
+                </div>
+              )}
               <div className="text-xs text-[#DFFF35]">
                 {selectedTx.type} · {selectedTx.status} · {selectedTx.date}
               </div>
@@ -676,7 +782,7 @@ export function TransactionsModule({
         open={pendingConfirm}
         variant="primary"
         title={`Confirm Simulated ${txType}`}
-        description={`Post ${formatCurrency(Number(amountUsd) || 0, currency)} ${txType.toLowerCase()} for ${selectedSource?.fullName ?? 'account'}${txType === 'Transfer' && selectedRecipient ? ` to ${selectedRecipient.fullName}` : ''} via ${channel}?`}
+        description={`Post ${formatAssetAmount(numericOriginalAmount, txCurrency, { includeCode: true })}${txCurrency !== 'USD' ? ` (≈ ${formatCurrency(computedAmountUsd, 'USD')})` : ''} ${txType.toLowerCase()} for ${selectedSource?.fullName ?? 'account'}${txType === 'Transfer' && selectedRecipient ? ` to ${selectedRecipient.fullName}` : ''} via ${channel}?`}
         confirmLabel={`Post ${txType}`}
         onCancel={() => setPendingConfirm(false)}
         onConfirm={handleConfirmExecute}
