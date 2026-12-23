@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ShieldCheck,
   Database,
@@ -39,6 +39,10 @@ export function SystemSettingsModule({
 }: SystemSettingsModuleProps) {
   const [tab, setTab] = useState<'users' | 'preferences'>(initialTab);
   const permissions = ROLE_PERMISSIONS[currentRole];
+
+  useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab]);
 
   return (
     <div className="space-y-6">

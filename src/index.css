@@ -6,11 +6,14 @@
     --font-body: 'DM Sans', system-ui, -apple-system, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 
-    /* Official VEXX OKX Matte Black Palette */
+    /* Official VEXX OKX Matte Black & Dark Forest Green Palette */
     --vexx-bg: #000000;
     --vexx-surface: #141414;
     --vexx-surface-elevated: #1c1c1e;
     --vexx-surface-hover: #242424;
+    --vexx-forest: #0d1610;
+    --vexx-forest-elevated: #122017;
+    --vexx-forest-border: #1e2f23;
     --vexx-accent: #dfff35;
     --vexx-accent-secondary: #c5e32b;
     --vexx-text: #ffffff;
@@ -125,6 +128,14 @@
 
 .pb-safe {
   padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 @keyframes slideUpSheet {

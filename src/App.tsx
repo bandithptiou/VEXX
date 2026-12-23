@@ -12,6 +12,10 @@ import {
   UserRole,
 } from './types/banking';
 import { ROLE_PERMISSIONS } from './config/roles';
+import {
+  findSectionForNav,
+  getAllowedTabsForSection,
+} from './config/navigation';
 import { bankingRepository } from './services/storageAdapter';
 import {
   calculateFinancialKPIs,
@@ -22,6 +26,7 @@ import { LayoutShell } from './components/LayoutShell';
 import { ExecutiveDashboard } from './components/ExecutiveDashboard';
 import { CustomerManagement } from './components/CustomerManagement';
 import { TransactionsModule } from './components/TransactionsModule';
+import { VexxExchange } from './components/VexxExchange';
 import { LoanManagement } from './components/LoanManagement';
 import { SavingsManagement } from './components/SavingsManagement';
 import { DigitalAssetManagement } from './components/DigitalAssetManagement';
@@ -30,6 +35,7 @@ import { FinancialReports } from './components/FinancialReports';
 import { AiAssistantModule } from './components/AiAssistantModule';
 import { EfmiCourseModule } from './components/EfmiCourseModule';
 import { SystemSettingsModule } from './components/SystemSettingsModule';
+import { SectionTabs } from './components/ui/SectionTabs';
 import { ConfirmDialog } from './components/ui/ConfirmDialog';
 import { ToastContainer, ToastMessage } from './components/ui/Toast';
 
@@ -434,11 +440,21 @@ export default function App() {
     pushToast('Restored original VEXX demonstration dataset.', 'info');
   };
 
+  const { section: activeSection, tab: activeTab } = findSectionForNav(
+    activeModule,
+    subView,
+    activeNavId
+  );
+  const sectionTabs = activeSection
+    ? getAllowedTabsForSection(activeSection, permissions)
+    : [];
+
   return (
     <>
       <LayoutShell
         activeModule={activeModule}
         activeNavId={activeNavId}
+        subView={subView}
         onSelectNav={handleSelectNav}
         bankState={state}
         currency={currency}
@@ -453,6 +469,15 @@ export default function App() {
         onMarkAllRead={handleMarkAllRead}
         onRequestResetDemoData={() => setResetConfirmOpen(true)}
       >
+        {activeSection && sectionTabs.length > 1 && (
+          <SectionTabs
+            tabs={sectionTabs}
+            activeTabId={activeTab?.id ?? sectionTabs[0].id}
+            ariaLabel={`${activeSection.label} sections`}
+            onSelectTab={(tab) => handleSelectNav(tab.module, tab.subView, tab.id)}
+          />
+        )}
+
         {activeModule === 'dashboard' && (
           <ExecutiveDashboard
             state={state}
@@ -489,6 +514,9 @@ export default function App() {
             presetKey={txPreset.key}
             onExecuteTransaction={handleExecuteTransaction}
           />
+        )}
+        {activeModule === 'exchange' && (
+          <VexxExchange permissions={permissions} onNotify={pushToast} />
         )}
         {activeModule === 'loans' && (
           <LoanManagement

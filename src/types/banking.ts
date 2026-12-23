@@ -4,6 +4,7 @@ export type ModuleId =
   | 'dashboard'
   | 'customers'
   | 'transactions'
+  | 'exchange'
   | 'loans'
   | 'savings'
   | 'assets'

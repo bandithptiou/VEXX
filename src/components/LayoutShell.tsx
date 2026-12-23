@@ -1,32 +1,16 @@
 import React, { useState } from 'react';
 import {
-  LayoutDashboard,
-  Users,
-  Wallet,
-  ArrowLeftRight,
-  ArrowDownUp,
-  Send,
-  Landmark,
-  PiggyBank,
-  Server,
-  TrendingUp,
-  BarChart3,
-  FileSpreadsheet,
-  LineChart,
-  Bot,
-  GraduationCap,
-  ShieldCheck,
-  Settings,
   Bell,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Search,
-  MoreHorizontal,
-  X,
   RotateCcw,
   Check,
   AlertTriangle,
   Info,
+  Settings,
+  ShieldCheck,
 } from 'lucide-react';
 import {
   BankNotification,
@@ -36,77 +20,15 @@ import {
   UserRole,
 } from '../types/banking';
 import { ALL_ROLES, ROLE_PERMISSIONS } from '../config/roles';
+import {
+  PRIMARY_SECTIONS,
+  PrimarySection,
+  PrimarySectionId,
+  findSectionForNav,
+  getAllowedTabsForSection,
+  isSectionAllowed,
+} from '../config/navigation';
 import { GlobalSearchModal } from './ui/GlobalSearchModal';
-
-export interface NavEntry {
-  id: string;
-  module: ModuleId;
-  subView?: string;
-  label: string;
-  icon: React.ComponentType<{ className?: string }>;
-}
-
-interface NavGroup {
-  title: string;
-  items: NavEntry[];
-}
-
-export const NAV_GROUPS: NavGroup[] = [
-  {
-    title: 'Overview',
-    items: [
-      { id: 'dashboard', module: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    ],
-  },
-  {
-    title: 'Banking',
-    items: [
-      { id: 'customers', module: 'customers', subView: 'directory', label: 'Customers', icon: Users },
-      { id: 'accounts', module: 'customers', subView: 'accounts', label: 'Accounts', icon: Wallet },
-      { id: 'transactions', module: 'transactions', subView: 'ledger', label: 'Transactions', icon: ArrowLeftRight },
-      { id: 'deposits-withdrawals', module: 'transactions', subView: 'deposit', label: 'Deposits & Withdrawals', icon: ArrowDownUp },
-      { id: 'transfers', module: 'transactions', subView: 'transfer', label: 'Transfers', icon: Send },
-    ],
-  },
-  {
-    title: 'Financing',
-    items: [
-      { id: 'loans', module: 'loans', label: 'Loan Management', icon: Landmark },
-      { id: 'savings', module: 'savings', label: 'Savings Management', icon: PiggyBank },
-    ],
-  },
-  {
-    title: 'Asset Management',
-    items: [
-      { id: 'assets', module: 'assets', subView: 'registry', label: 'Digital Assets', icon: Server },
-      { id: 'asset-valuation', module: 'assets', subView: 'valuation', label: 'Asset Valuation', icon: TrendingUp },
-    ],
-  },
-  {
-    title: 'Analytics',
-    items: [
-      { id: 'kpis', module: 'analytics', subView: 'kpis', label: 'Financial KPIs', icon: BarChart3 },
-      { id: 'reports', module: 'reports', label: 'Financial Reports', icon: FileSpreadsheet },
-      { id: 'performance', module: 'analytics', subView: 'trends', label: 'Performance Analytics', icon: LineChart },
-    ],
-  },
-  {
-    title: 'Intelligence',
-    items: [
-      { id: 'assistant', module: 'assistant', label: 'AI Financial Assistant', icon: Bot },
-      { id: 'efmi', module: 'efmi', label: 'EFMI Learning & Insights', icon: GraduationCap },
-    ],
-  },
-  {
-    title: 'System',
-    items: [
-      { id: 'users', module: 'settings', subView: 'users', label: 'User Management', icon: ShieldCheck },
-      { id: 'settings', module: 'settings', subView: 'preferences', label: 'Settings', icon: Settings },
-    ],
-  },
-];
-
-const FLAT_NAV: NavEntry[] = NAV_GROUPS.flatMap((g) => g.items);
 
 export function VexxLogoMark({ className = 'w-8 h-8' }: { className?: string }) {
   return (
@@ -128,6 +50,7 @@ export function VexxLogoMark({ className = 'w-8 h-8' }: { className?: string }) 
 interface LayoutShellProps {
   activeModule: ModuleId;
   activeNavId: string;
+  subView?: string;
   onSelectNav: (module: ModuleId, subView?: string, navId?: string) => void;
   bankState: BankState;
   currency: CurrencyCode;
@@ -144,6 +67,7 @@ interface LayoutShellProps {
 export function LayoutShell({
   activeModule,
   activeNavId,
+  subView,
   onSelectNav,
   bankState,
   currency,
@@ -157,50 +81,62 @@ export function LayoutShell({
   children,
 }: LayoutShellProps) {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [moreSheetOpen, setMoreSheetOpen] = useState(false);
+  const [expandedSections, setExpandedSections] = useState<
+    Partial<Record<PrimarySectionId, boolean>>
+  >({});
   const [notifOpen, setNotifOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
 
   const permissions = ROLE_PERMISSIONS[currentRole];
   const unreadCount = notifications.filter((n) => !n.read).length;
-  const activeEntry =
-    FLAT_NAV.find((n) => n.id === activeNavId) ??
-    FLAT_NAV.find((n) => n.module === activeModule);
+
+  const { section: activeSection, tab: activeTab } = findSectionForNav(
+    activeModule,
+    subView,
+    activeNavId
+  );
+  const isSettingsActive = activeModule === 'settings';
+
+  const headerTitle = isSettingsActive
+    ? subView === 'preferences'
+      ? 'Settings'
+      : 'User Management'
+    : activeSection?.label ?? 'Dashboard';
+
+  const headerSubtitle = isSettingsActive
+    ? 'Governance & preferences'
+    : activeSection && activeSection.tabs.length > 1 && activeTab
+      ? activeTab.label
+      : 'Executive overview · Demonstration data';
+
+  const toggleSectionDropdown = (sectionId: PrimarySectionId) => {
+    setExpandedSections((prev) => ({
+      ...prev,
+      [sectionId]: !prev[sectionId],
+    }));
+  };
+
+  const handleSelectSection = (section: PrimarySection) => {
+    const allowedTabs = getAllowedTabsForSection(section, permissions);
+    const targetTab = allowedTabs[0];
+    if (!targetTab) return;
+    onSelectNav(targetTab.module, targetTab.subView, targetTab.id);
+  };
 
   const firstName = permissions.displayName.split(' ')[0];
 
-  const handleSelect = (item: NavEntry) => {
-    onSelectNav(item.module, item.subView, item.id);
-    setMoreSheetOpen(false);
-  };
-
-  const rawMobileSecondaryItems: NavEntry[] = [
-    { id: 'customers', module: 'customers', subView: 'directory', label: 'Customers', icon: Users },
-    { id: 'loans', module: 'loans', label: 'Loans', icon: Landmark },
-    { id: 'savings', module: 'savings', label: 'Savings', icon: PiggyBank },
-    { id: 'assets', module: 'assets', subView: 'registry', label: 'Digital Assets', icon: Server },
-    { id: 'reports', module: 'reports', label: 'Reports', icon: FileSpreadsheet },
-    { id: 'assistant', module: 'assistant', label: 'AI Assistant', icon: Bot },
-    { id: 'efmi', module: 'efmi', label: 'EFMI Course', icon: GraduationCap },
-    { id: 'users', module: 'settings', subView: 'users', label: 'User Roles', icon: ShieldCheck },
-    { id: 'settings', module: 'settings', subView: 'preferences', label: 'Settings', icon: Settings },
-  ];
-  const mobileSecondaryItems = rawMobileSecondaryItems.filter((item) =>
-    permissions.allowedModules.includes(item.module)
-  );
-
   return (
     <div className="min-h-screen flex bg-[#000000] text-[#FFFFFF]">
-      {/* Desktop Pure Black Sidebar */}
+      {/* Collapsible Desktop Sidebar — Strictly 5 Main Sections */}
       <aside
         aria-label="Primary Navigation"
         className={`hidden lg:flex sticky top-0 h-screen bg-[#000000] text-[#FFFFFF] flex-col border-r border-[#1F1F1F] shrink-0 transition-[width] duration-200 ease-out ${
-          sidebarCollapsed ? 'w-[76px]' : 'w-[248px]'
+          sidebarCollapsed ? 'w-[76px]' : 'w-[244px]'
         }`}
       >
         {/* Brand Header */}
-        <div className="h-16 px-4 flex items-center justify-between border-b border-[#1F1F1F] shrink-0">
+        <div className="h-16 px-4 flex items-center border-b border-[#1F1F1F] shrink-0">
           <button
             type="button"
             onClick={() => onSelectNav('dashboard', undefined, 'dashboard')}
@@ -208,84 +144,125 @@ export function LayoutShell({
           >
             <VexxLogoMark className="w-8 h-8" />
             {!sidebarCollapsed && (
-              <div className="min-w-0">
-                <span className="block font-display font-bold text-base tracking-tight text-[#FFFFFF] whitespace-nowrap leading-tight">
-                  VEXX
-                </span>
-                <span className="block text-[11px] text-[#636366] whitespace-nowrap truncate">
-                  Digital Banking
-                </span>
-              </div>
+              <span className="font-display font-bold text-base tracking-tight text-[#FFFFFF] whitespace-nowrap">
+                VEXX
+              </span>
             )}
           </button>
         </div>
 
-        {/* Categorized Navigation */}
-        <nav className="flex-1 overflow-y-auto py-3 px-2.5 space-y-3">
-          {NAV_GROUPS.map((group) => {
-            const visibleItems = group.items.filter((item) =>
-              permissions.allowedModules.includes(item.module)
-            );
-            if (visibleItems.length === 0) return null;
+        {/* 5 Primary Sections with Optional Dropdown Submenus */}
+        <nav className="flex-1 overflow-y-auto py-4 px-2.5 space-y-1.5">
+          {PRIMARY_SECTIONS.map((section) => {
+            const Icon = section.icon;
+            const allowedTabs = getAllowedTabsForSection(section, permissions);
+            const allowed = allowedTabs.length > 0;
+            const isActive = !isSettingsActive && activeSection?.id === section.id;
+            const hasSubmenu = allowedTabs.length > 1;
+            const isExpanded = Boolean(expandedSections[section.id]);
 
             return (
-              <div key={group.title} className="space-y-0.5">
-                {!sidebarCollapsed && (
-                  <div className="px-3 pb-1 text-[10px] font-semibold tracking-wider text-[#636366] uppercase">
-                    {group.title}
-                  </div>
-                )}
-                {visibleItems.map((item) => {
-                  const Icon = item.icon;
-                  const active =
-                    activeNavId === item.id ||
-                    (!FLAT_NAV.some((n) => n.id === activeNavId) &&
-                      activeModule === item.module &&
-                      group.items[0]?.id === item.id);
-                  return (
+              <div key={section.id} className="space-y-1">
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    disabled={!allowed}
+                    onClick={() => handleSelectSection(section)}
+                    title={sidebarCollapsed ? section.label : undefined}
+                    aria-current={isActive ? 'page' : undefined}
+                    className={`flex-1 min-w-0 flex items-center gap-3 h-11 px-3 rounded-2xl text-[13px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DFFF35] ${
+                      !allowed
+                        ? 'opacity-35 cursor-not-allowed text-[#636366]'
+                        : isActive
+                          ? 'bg-[#101C14] border border-[#1E3325] text-[#FFFFFF] font-semibold'
+                          : 'border border-transparent text-[#8E9299] hover:bg-[#141414] hover:text-[#FFFFFF]'
+                    } ${sidebarCollapsed ? 'justify-center px-2' : ''}`}
+                  >
+                    <Icon
+                      className={`w-[18px] h-[18px] shrink-0 ${
+                        isActive ? 'text-[#DFFF35]' : 'text-[#636366]'
+                      }`}
+                    />
+                    {!sidebarCollapsed && (
+                      <span className="whitespace-nowrap truncate">{section.label}</span>
+                    )}
+                  </button>
+
+                  {!sidebarCollapsed && hasSubmenu && allowed && (
                     <button
-                      key={item.id}
                       type="button"
-                      onClick={() => handleSelect(item)}
-                      title={sidebarCollapsed ? item.label : undefined}
-                      aria-current={active ? 'page' : undefined}
-                      className={`w-full flex items-center gap-3 px-3 py-2 rounded-full text-[13px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DFFF35] ${
-                        active
-                          ? 'bg-[#1C1C1E] text-[#FFFFFF] font-semibold'
-                          : 'text-[#8E9299] hover:bg-[#141414] hover:text-[#FFFFFF]'
-                      } ${sidebarCollapsed ? 'justify-center px-2' : ''}`}
+                      onClick={() => toggleSectionDropdown(section.id)}
+                      aria-label={`Toggle ${section.label} submenu`}
+                      aria-expanded={isExpanded}
+                      className="w-8 h-9 rounded-xl flex items-center justify-center text-[#636366] hover:text-[#FFFFFF] hover:bg-[#141414] transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DFFF35]"
                     >
-                      <Icon
-                        className={`w-[17px] h-[17px] shrink-0 ${
-                          active ? 'text-[#DFFF35]' : 'text-[#636366]'
+                      <ChevronDown
+                        className={`w-4 h-4 transition-transform duration-150 ${
+                          isExpanded ? 'rotate-180 text-[#DFFF35]' : ''
                         }`}
                       />
-                      {!sidebarCollapsed && (
-                        <span className="whitespace-nowrap truncate">{item.label}</span>
-                      )}
                     </button>
-                  );
-                })}
+                  )}
+                </div>
+
+                {/* Expandable Submenu Dropdown */}
+                {!sidebarCollapsed && hasSubmenu && isExpanded && (
+                  <div className="pl-10 pr-2 py-1 space-y-0.5">
+                    {allowedTabs.map((tab) => {
+                      const subActive = activeTab?.id === tab.id && isActive;
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => onSelectNav(tab.module, tab.subView, tab.id)}
+                          className={`w-full text-left px-3 py-2 rounded-xl text-xs transition-colors whitespace-nowrap truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DFFF35] ${
+                            subActive
+                              ? 'text-[#DFFF35] font-semibold bg-[#101C14]'
+                              : 'text-[#8E9299] hover:text-[#FFFFFF] hover:bg-[#141414]'
+                          }`}
+                        >
+                          {tab.shortLabel ?? tab.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             );
           })}
         </nav>
 
-        {/* Sidebar Footer */}
-        <div className="p-3 border-t border-[#1F1F1F] space-y-2 shrink-0">
+        {/* Sidebar Footer: Role Summary + Settings Utility + Collapse */}
+        <div className="p-3 border-t border-[#1F1F1F] space-y-1.5 shrink-0">
           {!sidebarCollapsed && (
-            <div className="px-3 py-2.5 rounded-2xl bg-[#141414] border border-[#242424] text-xs">
+            <div className="px-3 py-2.5 rounded-2xl bg-[#0D1610] border border-[#1E2F23] text-xs mb-1">
               <div className="font-semibold text-[#FFFFFF] truncate">{currentRole}</div>
               <div className="text-[11px] text-[#8E9299] truncate mt-0.5">
-                Demo workspace · Local
+                {firstName} · Local demo
               </div>
             </div>
           )}
+
+          <button
+            type="button"
+            onClick={() => onSelectNav('settings', 'preferences', 'settings')}
+            title={sidebarCollapsed ? 'Settings' : undefined}
+            aria-current={isSettingsActive ? 'page' : undefined}
+            className={`w-full flex items-center gap-2.5 py-2 px-3 rounded-xl text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DFFF35] ${
+              isSettingsActive
+                ? 'bg-[#101C14] text-[#DFFF35]'
+                : 'text-[#8E9299] hover:text-[#FFFFFF] hover:bg-[#141414]'
+            } ${sidebarCollapsed ? 'justify-center px-2' : ''}`}
+          >
+            <Settings className="w-4 h-4 shrink-0" />
+            {!sidebarCollapsed && <span>Settings</span>}
+          </button>
+
           <button
             type="button"
             onClick={() => setSidebarCollapsed((c) => !c)}
             aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-full text-xs font-medium text-[#8E9299] hover:text-[#FFFFFF] hover:bg-[#141414] transition-colors"
+            className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-xl text-xs font-medium text-[#8E9299] hover:text-[#FFFFFF] hover:bg-[#141414] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DFFF35]"
           >
             {sidebarCollapsed ? (
               <ChevronRight className="w-4 h-4" />
@@ -301,9 +278,9 @@ export function LayoutShell({
 
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* Clean OKX-style Pure Black Header */}
-        <header className="sticky top-0 z-30 h-14 lg:h-16 bg-[#000000]/90 backdrop-blur-xl px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3">
-          {/* Left: Mobile logo + concise view title */}
+        {/* Clean Top Header */}
+        <header className="sticky top-0 z-30 h-14 lg:h-16 bg-[#000000]/92 backdrop-blur-xl px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4 border-b border-white/[0.04]">
+          {/* Left: Mobile logo + concise section title */}
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
@@ -315,26 +292,26 @@ export function LayoutShell({
             </button>
             <div className="min-w-0">
               <h1 className="text-base sm:text-lg font-display font-semibold text-[#FFFFFF] truncate leading-tight">
-                {activeEntry?.label ?? 'Dashboard'}
+                {headerTitle}
               </h1>
-              <div className="hidden lg:block text-[11px] text-[#636366] truncate">
-                {firstName} · Demonstration Data
+              <div className="hidden lg:block text-[11px] text-[#8E9299] truncate">
+                {headerSubtitle}
               </div>
             </div>
           </div>
 
-          {/* Center: OKX-style rounded pill search bar on desktop */}
+          {/* Center: Compact global search trigger */}
           <button
             type="button"
             onClick={() => setSearchOpen(true)}
             aria-label="Open global search"
-            className="hidden md:flex items-center gap-2.5 px-4 h-9 rounded-full bg-[#1C1C1E] hover:bg-[#242424] text-xs text-[#8E9299] transition-colors w-64 lg:w-80 border border-white/[0.06]"
+            className="hidden md:flex items-center gap-2.5 px-4 h-9 rounded-full bg-[#1C1C1E] hover:bg-[#242424] text-xs text-[#8E9299] transition-colors w-60 lg:w-72 border border-white/[0.06] shrink-0"
           >
             <Search className="w-3.5 h-3.5 text-[#8E9299] shrink-0" />
-            <span className="truncate">Search customers, transactions...</span>
+            <span className="truncate">Search records...</span>
           </button>
 
-          {/* Right: Currency pill toggle, mobile search, bell, avatar */}
+          {/* Right: Currency toggle, search (mobile), alerts, profile/role */}
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
@@ -345,7 +322,6 @@ export function LayoutShell({
               <Search className="w-4 h-4" />
             </button>
 
-            {/* Segmented Pill Currency Switcher */}
             <div
               role="group"
               aria-label="Display currency"
@@ -358,7 +334,7 @@ export function LayoutShell({
                   onClick={() => onChangeCurrency(code)}
                   className={`px-3 py-1 text-xs font-semibold rounded-full transition-colors whitespace-nowrap shrink-0 ${
                     currency === code
-                      ? 'bg-[#2E2E30] text-[#FFFFFF]'
+                      ? 'bg-[#DFFF35] text-[#000000]'
                       : 'text-[#8E9299] hover:text-[#FFFFFF]'
                   }`}
                 >
@@ -367,7 +343,7 @@ export function LayoutShell({
               ))}
             </div>
 
-            {/* Notifications Trigger */}
+            {/* Notifications */}
             <div className="relative">
               <button
                 type="button"
@@ -444,9 +420,6 @@ export function LayoutShell({
                               <span className="text-xs font-semibold text-[#FFFFFF] truncate">
                                 {notif.title}
                               </span>
-                              {!notif.read && (
-                                <span className="w-1.5 h-1.5 rounded-full bg-[#DFFF35] shrink-0" />
-                              )}
                             </div>
                             <p className="text-xs text-[#8E9299] mt-0.5 leading-relaxed">
                               {notif.message}
@@ -463,7 +436,7 @@ export function LayoutShell({
               )}
             </div>
 
-            {/* User Profile & Role Switcher */}
+            {/* Profile, Role Switcher & Settings Dropdown */}
             <div className="relative">
               <button
                 type="button"
@@ -507,6 +480,27 @@ export function LayoutShell({
                       </div>
                     </div>
 
+                    {/* Mobile currency switcher inside profile menu */}
+                    <div className="sm:hidden border-t border-white/[0.07] pt-3 flex items-center justify-between">
+                      <span className="text-xs font-medium text-[#8E9299]">Currency</span>
+                      <div className="flex items-center p-0.5 bg-[#000000] rounded-full">
+                        {(['USD', 'KHR'] as CurrencyCode[]).map((code) => (
+                          <button
+                            key={code}
+                            type="button"
+                            onClick={() => onChangeCurrency(code)}
+                            className={`px-3 py-1 text-xs font-semibold rounded-full transition-colors ${
+                              currency === code
+                                ? 'bg-[#DFFF35] text-[#000000]'
+                                : 'text-[#8E9299]'
+                            }`}
+                          >
+                            {code}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
                     <div className="border-t border-white/[0.07] pt-3">
                       <div className="text-[11px] font-semibold text-[#636366] mb-2">
                         Switch Demo Role
@@ -524,7 +518,7 @@ export function LayoutShell({
                               }}
                               className={`w-full flex items-center justify-between px-3 py-2 rounded-full text-xs font-medium transition-colors ${
                                 selected
-                                  ? 'bg-[#2C2C2E] text-[#FFFFFF]'
+                                  ? 'bg-[#101C14] border border-[#1E3325] text-[#FFFFFF]'
                                   : 'text-[#8E9299] hover:bg-[#242424] hover:text-[#FFFFFF]'
                               }`}
                             >
@@ -537,6 +531,17 @@ export function LayoutShell({
                     </div>
 
                     <div className="border-t border-white/[0.07] pt-3 flex flex-col gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onSelectNav('settings', 'users', 'users');
+                          setProfileOpen(false);
+                        }}
+                        className="w-full flex items-center gap-2 px-3 py-2 rounded-full text-xs font-medium text-[#FFFFFF] hover:bg-[#242424] transition-colors"
+                      >
+                        <ShieldCheck className="w-3.5 h-3.5 text-[#8E9299]" />
+                        <span>User Management</span>
+                      </button>
                       <button
                         type="button"
                         onClick={() => {
@@ -570,153 +575,43 @@ export function LayoutShell({
         </header>
 
         {/* Main Content Viewport */}
-        <main className="flex-1 px-4 sm:px-6 lg:px-8 pt-2 pb-28 lg:pb-10 max-w-[1320px] w-full mx-auto">
+        <main className="flex-1 px-4 sm:px-6 lg:px-8 pt-4 pb-24 lg:pb-10 max-w-[1320px] w-full mx-auto">
           {children}
         </main>
       </div>
 
-      {/* Floating Glass Pill Mobile Bottom Dock (Exact OKX Reference Style) */}
+      {/* Floating 5-Item Mobile Bottom Navigation */}
       <nav
         aria-label="Mobile Bottom Navigation"
-        className="lg:hidden fixed bottom-3 left-3 right-3 z-40 h-16 px-1.5 rounded-full bg-[#1C1C1E]/88 backdrop-blur-xl border border-white/10 shadow-[0_14px_38px_rgba(0,0,0,0.85)] grid grid-cols-5 items-center"
+        className="lg:hidden fixed bottom-2.5 left-3 right-3 z-40 h-16 px-1.5 rounded-full bg-[#0D1610]/94 backdrop-blur-xl border border-[#1E2F23] shadow-[0_14px_38px_rgba(0,0,0,0.9)] grid grid-cols-5 items-center"
       >
-        {[
-          { id: 'dashboard', module: 'dashboard' as ModuleId, label: 'Home', icon: LayoutDashboard, subView: undefined },
-          { id: 'accounts', module: 'customers' as ModuleId, label: 'Accounts', icon: Wallet, subView: 'accounts' },
-          { id: 'transactions', module: 'transactions' as ModuleId, label: 'Activity', icon: ArrowLeftRight, subView: 'ledger' },
-          { id: 'analytics', module: 'analytics' as ModuleId, label: 'KPIs', icon: BarChart3, subView: 'kpis' },
-        ].map((tab) => {
-          const Icon = tab.icon;
-          const allowed = permissions.allowedModules.includes(tab.module);
-          const isActive = activeModule === tab.module && !moreSheetOpen;
+        {PRIMARY_SECTIONS.map((section) => {
+          const Icon = section.icon;
+          const allowed = isSectionAllowed(section, permissions);
+          const isActive = !isSettingsActive && activeSection?.id === section.id;
           return (
             <button
-              key={tab.id}
+              key={section.id}
               type="button"
               disabled={!allowed}
-              onClick={() => {
-                setMoreSheetOpen(false);
-                onSelectNav(tab.module, tab.subView, tab.id);
-              }}
+              onClick={() => handleSelectSection(section)}
               aria-current={isActive ? 'page' : undefined}
-              className={`h-12 rounded-full flex flex-col items-center justify-center gap-0.5 transition-all ${
+              className={`h-12 rounded-full flex flex-col items-center justify-center gap-0.5 transition-all whitespace-nowrap shrink-0 px-1 ${
                 !allowed
                   ? 'opacity-30 cursor-not-allowed text-[#636366]'
                   : isActive
-                    ? 'bg-white/10 text-[#FFFFFF]'
+                    ? 'bg-[#DFFF35]/15 text-[#FFFFFF]'
                     : 'text-[#8E9299] hover:text-[#FFFFFF]'
               }`}
             >
-              <Icon className={`w-[19px] h-[19px] ${isActive ? 'text-[#DFFF35]' : ''}`} />
-              <span className="text-[10px] font-medium leading-none mt-0.5">
-                {tab.label}
+              <Icon className={`w-[18px] h-[18px] shrink-0 ${isActive ? 'text-[#DFFF35]' : ''}`} />
+              <span className="text-[10px] font-medium leading-none mt-0.5 truncate max-w-full">
+                {section.mobileLabel}
               </span>
             </button>
           );
         })}
-
-        <button
-          type="button"
-          onClick={() => setMoreSheetOpen((v) => !v)}
-          aria-expanded={moreSheetOpen}
-          aria-label="More banking functions"
-          className={`h-12 rounded-full flex flex-col items-center justify-center gap-0.5 transition-all ${
-            moreSheetOpen ? 'bg-white/10 text-[#FFFFFF]' : 'text-[#8E9299] hover:text-[#FFFFFF]'
-          }`}
-        >
-          <MoreHorizontal className={`w-[19px] h-[19px] ${moreSheetOpen ? 'text-[#DFFF35]' : ''}`} />
-          <span className="text-[10px] font-medium leading-none mt-0.5">
-            More
-          </span>
-        </button>
       </nav>
-
-      {/* Mobile Slide-Up "More" Action Sheet */}
-      {moreSheetOpen && (
-        <div
-          className="lg:hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-end"
-          onClick={() => setMoreSheetOpen(false)}
-          role="dialog"
-          aria-modal="true"
-          aria-label="More banking modules"
-        >
-          <div
-            className="w-full bg-[#141414] border-t border-white/10 rounded-t-[2rem] p-5 pb-8 max-h-[82vh] overflow-y-auto animate-sheet-up shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="w-10 h-1 rounded-full bg-white/20 mx-auto mb-4" aria-hidden="true" />
-            <div className="flex items-center justify-between mb-4">
-              <div>
-                <h2 className="text-base font-display font-semibold text-[#FFFFFF]">
-                  More Modules
-                </h2>
-                <p className="text-xs text-[#8E9299]">
-                  Additional tools &amp; settings
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setMoreSheetOpen(false)}
-                aria-label="Close menu"
-                className="w-9 h-9 rounded-full bg-[#1C1C1E] text-[#8E9299] hover:text-[#FFFFFF] flex items-center justify-center"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {/* Currency quick switch on mobile */}
-            <div className="flex items-center justify-between px-4 py-2.5 rounded-full bg-[#1C1C1E] mb-4">
-              <span className="text-xs font-medium text-[#FFFFFF]">Currency</span>
-              <div className="flex items-center p-0.5 bg-[#000000] rounded-full">
-                {(['USD', 'KHR'] as CurrencyCode[]).map((code) => (
-                  <button
-                    key={code}
-                    type="button"
-                    onClick={() => onChangeCurrency(code)}
-                    className={`px-3.5 py-1 text-xs font-semibold rounded-full transition-colors ${
-                      currency === code
-                        ? 'bg-[#DFFF35] text-[#000000]'
-                        : 'text-[#8E9299]'
-                    }`}
-                  >
-                    {code}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-3 gap-3">
-              {mobileSecondaryItems.map((item) => {
-                const Icon = item.icon;
-                const active = activeNavId === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => handleSelect(item)}
-                    className={`flex flex-col items-center justify-center gap-2 p-3.5 rounded-2xl transition-colors min-h-[82px] ${
-                      active
-                        ? 'bg-[#242424] text-[#FFFFFF]'
-                        : 'bg-[#1C1C1E] text-[#8E9299] hover:bg-[#242424] hover:text-[#FFFFFF]'
-                    }`}
-                  >
-                    <div
-                      className={`w-10 h-10 rounded-full flex items-center justify-center ${
-                        active ? 'bg-[#DFFF35] text-[#000000]' : 'bg-[#2A2A2C] text-[#FFFFFF]'
-                      }`}
-                    >
-                      <Icon className="w-[18px] h-[18px]" />
-                    </div>
-                    <span className="text-[11px] font-medium text-center leading-tight">
-                      {item.label}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Global Search Modal */}
       <GlobalSearchModal

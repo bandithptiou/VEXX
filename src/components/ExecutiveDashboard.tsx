@@ -27,6 +27,8 @@ import {
   ArrowUpRight,
   UserPlus,
   Server,
+  Scale,
+  Users,
 } from 'lucide-react';
 import {
   BankState,
@@ -140,6 +142,14 @@ export function ExecutiveDashboard({
       onClick: () => onNavigate('loans', undefined, 'loans'),
     },
     {
+      label: 'Liabilities',
+      value: mask(formatCurrency(kpis.totalLiabilitiesUsd, currency, { compact: true })),
+      fullValue: mask(formatCurrency(kpis.totalLiabilitiesUsd, currency)),
+      meta: 'Obligations',
+      icon: Scale,
+      onClick: () => onNavigate('reports', undefined, 'reports'),
+    },
+    {
       label: 'Net Profit',
       value: mask(formatCurrency(kpis.netProfitUsd, currency, { compact: true })),
       fullValue: mask(formatCurrency(kpis.netProfitUsd, currency)),
@@ -147,13 +157,32 @@ export function ExecutiveDashboard({
       icon: TrendingUp,
       onClick: () => onNavigate('analytics', 'kpis', 'kpis'),
     },
+  ];
+
+  const operatingMetrics = [
     {
       label: 'Revenue',
       value: mask(formatCurrency(kpis.totalRevenueUsd, currency, { compact: true })),
       fullValue: mask(formatCurrency(kpis.totalRevenueUsd, currency)),
-      meta: 'FY 2026',
+      sub: 'FY 2026 total income',
       icon: BarChart3,
-      onClick: () => onNavigate('analytics', 'trends', 'performance'),
+      onClick: () => onNavigate('analytics', 'kpis', 'kpis'),
+    },
+    {
+      label: 'Expenses',
+      value: mask(formatCurrency(kpis.totalExpensesUsd, currency, { compact: true })),
+      fullValue: mask(formatCurrency(kpis.totalExpensesUsd, currency)),
+      sub: 'Operating & interest costs',
+      icon: ArrowUpRight,
+      onClick: () => onNavigate('reports', undefined, 'reports'),
+    },
+    {
+      label: 'Customers',
+      value: String(kpis.customerCount),
+      fullValue: `${kpis.customerCount} total customers`,
+      sub: `${kpis.activeCustomerCount} active digital accounts`,
+      icon: Users,
+      onClick: () => onNavigate('customers', 'directory', 'customers'),
     },
   ];
 
@@ -317,11 +346,11 @@ export function ExecutiveDashboard({
         </div>
       </section>
 
-      {/* Single Calm Matte Banner Card (KPI Summary — mirrors OKX promo banner) */}
+      {/* Single Calm Matte Banner Card (KPI Summary — Dark Forest Green tint) */}
       <button
         type="button"
         onClick={() => onNavigate('analytics', 'kpis', 'kpis')}
-        className="w-full rounded-3xl bg-[#141414] hover:bg-[#1A1A1A] border border-[#242424] px-5 sm:px-6 py-4 flex items-center justify-between gap-4 text-left transition-colors group"
+        className="w-full rounded-3xl bg-[#0D1610] hover:bg-[#122017] border border-[#1E2F23] px-5 sm:px-6 py-4 flex items-center justify-between gap-4 text-left transition-colors group"
       >
         <div className="min-w-0 space-y-1">
           <div className="flex items-center gap-2 text-sm sm:text-base font-display font-semibold text-[#FFFFFF]">
@@ -343,12 +372,12 @@ export function ExecutiveDashboard({
             </span>
           </div>
         </div>
-        <div className="hidden sm:flex items-center justify-center w-11 h-11 rounded-2xl bg-[#1C1C1E] text-[#DFFF35] shrink-0">
+        <div className="hidden sm:flex items-center justify-center w-11 h-11 rounded-2xl bg-[#14251A] border border-[#1E3325] text-[#DFFF35] shrink-0">
           <BarChart3 className="w-5 h-5" />
         </div>
       </button>
 
-      {/* Portfolio Row (Matching OKX Assets Portfolio horizontal cards) */}
+      {/* Portfolio Row */}
       <section aria-label="Portfolio Breakdown" className="space-y-3.5">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-display font-semibold text-[#FFFFFF]">
@@ -392,6 +421,35 @@ export function ExecutiveDashboard({
                   >
                     {card.value}
                   </div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Clean 3-column summary strip for Revenue, Expenses & Customers */}
+        <div className="rounded-3xl bg-[#0D1610] border border-[#1E2F23] grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-[#1E2F23] overflow-hidden">
+          {operatingMetrics.map((item) => {
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.label}
+                type="button"
+                onClick={item.onClick}
+                className="flex items-center justify-between gap-3 px-5 py-4 hover:bg-[#122017] text-left transition-colors"
+              >
+                <div className="min-w-0">
+                  <div className="text-xs text-[#8E9299] font-medium">{item.label}</div>
+                  <div
+                    title={item.fullValue}
+                    className="mt-1 text-lg font-display font-bold text-[#FFFFFF] tabular-nums truncate"
+                  >
+                    {item.value}
+                  </div>
+                  <div className="text-[11px] text-[#636366] mt-0.5 truncate">{item.sub}</div>
+                </div>
+                <div className="w-9 h-9 rounded-full bg-[#14251A] text-[#DFFF35] flex items-center justify-center shrink-0">
+                  <Icon className="w-4 h-4" />
                 </div>
               </button>
             );
